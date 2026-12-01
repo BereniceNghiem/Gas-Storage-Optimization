@@ -66,16 +66,20 @@ class Facility:
         """(lo, hi): the smallest and largest legal move from inventory v.
         A move must respect the rate limits at v and keep the next inventory in
         [0, capacity]."""
-        raise NotImplementedError
+        lo = max(-self.max_withdrawal(v), -v)
+        hi = min(self.max_injection(v), self.capacity - v)
+        return lo, hi
 
     def next_inventory(self, v, m):
         """Inventory at the start of the next day after move m from v."""
-        raise NotImplementedError
+        return v + m
 
     def cash_flow(self, price, m):
         """Dollars received for move m at the given price (negative when buying):
         -(price + injection_cost) * m if m >= 0, else (price - withdrawal_cost) * -m."""
-        raise NotImplementedError
+        if m >= 0:
+            return -(price + self.injection_cost) * m
+        return (price - self.withdrawal_cost) * (-m)
 
     def reachability(self, T):
         """A Reachability: the smallest and largest inventory on each day 0..T from which v_end can still be reached by day T."""
