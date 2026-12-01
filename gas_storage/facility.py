@@ -40,6 +40,20 @@ class Facility:
 
     integral = True
 
+    def __init__(
+        self,
+        capacity,
+        injection_cost,
+        withdrawal_cost,
+        v0=0,
+        v_end=0,
+    ):
+        self.capacity = capacity
+        self.injection_cost = injection_cost
+        self.withdrawal_cost = withdrawal_cost
+        self.v0 = v0
+        self.v_end = v_end
+
     def max_injection(self, v):
         """I(v): the most that can be injected on a day that starts at v."""
         raise NotImplementedError
@@ -79,7 +93,21 @@ class SaltCavern(Facility):
         v0=0,
         v_end=0,
     ):
-        raise NotImplementedError
+        super().__init__(
+            capacity,
+            injection_cost,
+            withdrawal_cost,
+            v0,
+            v_end,
+        )
+        self.injection_rate = injection_rate
+        self.withdrawal_rate = withdrawal_rate
+
+    def max_injection(self, v):
+        return self.injection_rate
+
+    def max_withdrawal(self, v):
+        return self.withdrawal_rate
 
 
 class Ratchet:
@@ -98,7 +126,26 @@ class DepletedField(Facility):
     def __init__(
         self, capacity, ratchets, injection_cost, withdrawal_cost, v0=0, v_end=0
     ):
-        raise NotImplementedError
+        super().__init__(
+            capacity,
+            injection_cost,
+            withdrawal_cost,
+            v0,
+            v_end,
+        )
+        self.ratchets = tuple(ratchets)
+
+    def _ratchet_at(self, v):
+        for ratchet in self.ratchets:
+            if ratchet.lower <= v <= ratchet.upper:
+                return ratchet
+        raise ValueError(f"No ratchet covers inventory {v}")
+
+    def max_injection(self, v):
+        return self._ratchet_at(v).injection_rate
+
+    def max_withdrawal(self, v):
+        return self._ratchet_at(v).withdrawal_rate
 
 
 class LNGTank(Facility):
