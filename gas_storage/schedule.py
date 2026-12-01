@@ -1,3 +1,5 @@
+import math
+
 # The autograder compares these strings exactly.
 RATE_LIMIT = "rate limit"
 CAPACITY = "capacity"
@@ -51,4 +53,5 @@ class Schedule:
 
     def value(self, facility, curve):
         """Total cash flow in dollars. Does not check legality."""
-        raise NotImplementedError
+        cash_flows = (facility.cash_flow(curve.price(day), move) for day, move in enumerate(self.moves))
+        return math.fsum(cash_flows)
