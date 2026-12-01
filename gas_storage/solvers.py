@@ -18,7 +18,37 @@ from .schedule import Schedule
 
 def solve_naive(facility, curve):
     """1e: a DP you formulate, with no speedups."""
-    raise NotImplementedError
+    T = len(curve)
+    C = facility.capacity
+    neg_inf = float("-inf")
+    dp = [[neg_inf] * (C + 1) for _ in range(T + 1)]
+    decisions = [[None] * (C + 1) for _ in range(T)]
+    dp[T][facility.v_end] = 0.0
+
+    for t in range(T - 1, -1, -1):
+        for v in range(C + 1):
+            lo, hi = facility.move_range(v)
+            for m in range(lo, hi + 1):
+                next_v = facility.next_inventory(v, m)
+                if dp[t + 1][next_v] == neg_inf:
+                    continue
+                candidate = facility.cash_flow(curve.price(t), m) + dp[t + 1][next_v]
+                if candidate > dp[t][v]:
+                    dp[t][v] = candidate
+                    decisions[t][v] = m
+
+    if dp[0][facility.v0] == neg_inf:
+        raise ValueError("Ending inventory is unreachable")
+
+    moves = []
+    v = facility.v0
+    for t in range(T):
+        m = decisions[t][v]
+        moves.append(m)
+        v = facility.next_inventory(v, m)
+
+    schedule = Schedule(moves)
+    return schedule.value(facility, curve), schedule
 
 def solve_low_memory(facility, curve):
     """2a: O(C) storage for the DP's values, still returning an optimal schedule."""
