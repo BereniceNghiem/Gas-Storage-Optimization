@@ -1,0 +1,120 @@
+"""Storage facilities: capacity, rate limits, costs and the inventory transition.
+
+Fixed entry points (see the handout for exact rules):
+
+    SaltCavern(capacity, injection_rate, withdrawal_rate, injection_cost, withdrawal_cost, v0=0, v_end=0)
+    Ratchet(lower, upper, injection_rate, withdrawal_rate)
+    DepletedField(capacity, ratchets, injection_cost, withdrawal_cost, v0=0, v_end=0)
+    LNGTank(capacity, injection_rate, withdrawal_rate, injection_cost, withdrawal_cost, boil_off, v0=0.0, v_end=0.0)
+
+    facility.capacity, .injection_cost, .withdrawal_cost, .v0, .v_end, .integral
+    facility.max_injection(v), facility.max_withdrawal(v)
+    facility.move_range(v) -> (lo, hi)
+    facility.next_inventory(v, m)
+    facility.cash_flow(price, m)
+    facility.reachability(T) -> Reachability (salt caverns and depleted fields)
+
+LNGTank is Part 3. Design the class hierarchy so it slots in with small changes.
+"""
+
+
+class Reachability:
+    """What facility.reachability(T) returns, for days t = 0..T.
+
+    R_t is the set of inventories from which v_end can still be reached by day T.
+    lo[t] and hi[t] are the smallest and largest inventories in R_t. You can add
+    to this class, but keep those two names.
+    """
+
+    def __init__(self, lo, hi):
+        self.lo = tuple(lo)
+        self.hi = tuple(hi)
+
+
+class Facility:
+    """A storage facility, with inventory measured in lots.
+
+    One move per day: m > 0 injects m lots, m < 0 withdraws -m lots. Rates are
+    set by the inventory at the start of the day.
+    """
+
+    integral = True
+
+    def max_injection(self, v):
+        """I(v): the most that can be injected on a day that starts at v."""
+        raise NotImplementedError
+
+    def max_withdrawal(self, v):
+        """W(v): the most that can be withdrawn on a day that starts at v."""
+        raise NotImplementedError
+
+    def move_range(self, v):
+        """(lo, hi): the smallest and largest legal move from inventory v.
+        A move must respect the rate limits at v and keep the next inventory in
+        [0, capacity]."""
+        raise NotImplementedError
+
+    def next_inventory(self, v, m):
+        """Inventory at the start of the next day after move m from v."""
+        raise NotImplementedError
+
+    def cash_flow(self, price, m):
+        """Dollars received for move m at the given price (negative when buying):
+        -(price + injection_cost) * m if m >= 0, else (price - withdrawal_cost) * -m."""
+        raise NotImplementedError
+
+    def reachability(self, T):
+        """A Reachability: the smallest and largest inventory on each day 0..T from which v_end can still be reached by day T."""
+        raise NotImplementedError
+
+
+class SaltCavern(Facility):
+    def __init__(
+        self,
+        capacity,
+        injection_rate,
+        withdrawal_rate,
+        injection_cost,
+        withdrawal_cost,
+        v0=0,
+        v_end=0,
+    ):
+        raise NotImplementedError
+
+
+class Ratchet:
+    """Rates that apply while the start-of-day inventory is in [lower, upper]."""
+
+    def __init__(self, lower, upper, injection_rate, withdrawal_rate):
+        self.lower = lower
+        self.upper = upper
+        self.injection_rate = injection_rate
+        self.withdrawal_rate = withdrawal_rate
+
+
+class DepletedField(Facility):
+    """Brackets must be in increasing order, contiguous, and cover 0..capacity."""
+
+    def __init__(
+        self, capacity, ratchets, injection_cost, withdrawal_cost, v0=0, v_end=0
+    ):
+        raise NotImplementedError
+
+
+class LNGTank(Facility):
+    """v_{t+1} = (1 - boil_off) * v_t + m_t; inventory is continuous. The tank doesn't need reachability."""
+
+    integral = False
+
+    def __init__(
+        self,
+        capacity,
+        injection_rate,
+        withdrawal_rate,
+        injection_cost,
+        withdrawal_cost,
+        boil_off,
+        v0=0.0,
+        v_end=0.0,
+    ):
+        raise NotImplementedError
