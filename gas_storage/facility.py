@@ -83,7 +83,31 @@ class Facility:
 
     def reachability(self, T):
         """A Reachability: the smallest and largest inventory on each day 0..T from which v_end can still be reached by day T."""
-        raise NotImplementedError
+        lo = [0] * (T + 1)
+        hi = [0] * (T + 1)
+
+        reachable_next = {self.v_end}
+        lo[T] = self.v_end
+        hi[T] = self.v_end
+
+        for day in range(T - 1, -1, -1):
+            reachable_now = set()
+
+            for inventory in range(self.capacity + 1):
+                min_move, max_move = self.move_range(inventory)
+
+                for move in range(min_move, max_move + 1):
+                    next_inventory = self.next_inventory(inventory, move)
+
+                    if next_inventory in reachable_next:
+                        reachable_now.add(inventory)
+                        break
+
+            lo[day] = min(reachable_now)
+            hi[day] = max(reachable_now)
+            reachable_next = reachable_now
+
+        return Reachability(lo, hi)
 
 
 class SaltCavern(Facility):
