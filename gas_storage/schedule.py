@@ -28,7 +28,26 @@ class Schedule:
         leaves [0, capacity] is CAPACITY. A schedule legal on every day that
         ends away from v_end fails on day T with ENDING_INVENTORY.
         """
-        raise NotImplementedError
+        inventory = facility.v0
+
+        for day, move in enumerate(self.moves):
+            if facility.integral and move % 1 != 0:
+                return day, FRACTIONAL
+
+            if (move > facility.max_injection(inventory) or move < -facility.max_withdrawal(inventory)):
+                return day, RATE_LIMIT
+
+            next_inventory = facility.next_inventory(inventory, move)
+
+            if next_inventory < 0 or next_inventory > facility.capacity:
+                return day, CAPACITY
+
+            inventory = next_inventory
+
+        if inventory != facility.v_end:
+            return len(self.moves), ENDING_INVENTORY
+
+        return None
 
     def value(self, facility, curve):
         """Total cash flow in dollars. Does not check legality."""
