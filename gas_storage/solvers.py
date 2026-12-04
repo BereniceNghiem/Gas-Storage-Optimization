@@ -14,6 +14,7 @@ Solve MILPs to proven optimality (``gapRel=0``): HiGHS's default 1e-4 gap is
 far looser than the 1e-9 the DP must match.
 """
 from collections import deque
+import pulp
 from .schedule import Schedule
 
 def solve_naive(facility, curve):
@@ -184,7 +185,41 @@ def solve_lp(facility, curve):
     SaltCavern (Part 2): LP. DepletedField (Part 3): MILP with one binary per bracket per day.
     LNGTank (Part 3): LP with continuous inventory and boil-off.
     """
-    raise NotImplementedError
+    T = len(curve)
+    C = facility.capacity
+    injection_rate = facility.max_injection(0)
+    withdrawal_rate = facility.max_withdrawal(0)
+    prob = pulp.LpProblem("gas_storage", pulp.LpMaximize)
+
+    inventory = [prob.add_variable(f"v_{t}", 0, C) for t in range(T + 1)]
+    injection = [prob.add_variable(f"in_{t}", 0, injection_rate) for t in range(T)]
+    withdrawal = [prob.add_variable(f"out_{t}", 0, withdrawal_rate) for t in range(T)]
+
+    profit = []
+    for t in range(T):
+        buy_price = curve.price(t) + facility.injection_cost
+        sell_price = curve.price(t) - facility.withdrawal_cost
+        profit.append(sell_price * withdrawal[t] - buy_price * injection[t])
+
+    prob += pulp.lpSum(profit)
+    prob += inventory[0] == facility.v0
+    prob += inventory[T] == facility.v_end
+
+    for t in range(T):
+        prob += inventory[t + 1] == inventory[t] + injection[t] - withdrawal[t]
+
+    result = prob.solve(pulp.HiGHS(msg=False))
+
+    if result.status != pulp.LpSolveStatus.Optimal:
+        raise ValueError("Ending inventory is unreachable")
+
+    moves = []
+    for t in range(T):
+        move = round(injection[t].value() - withdrawal[t].value())
+        moves.append(move)
+
+    schedule = Schedule(moves)
+    return schedule.value(facility, curve), schedule
 
 def solve_vectorized(facility, curve):
     """Extra credit: O(T*C*log R) time with NumPy and O(C) value storage, on salt caverns and depleted fields."""
