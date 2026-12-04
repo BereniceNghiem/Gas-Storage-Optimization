@@ -13,7 +13,7 @@ add up many terms with ``pulp.lpSum``.
 Solve MILPs to proven optimality (``gapRel=0``): HiGHS's default 1e-4 gap is
 far looser than the 1e-9 the DP must match.
 """
-
+from collections import deque
 from .schedule import Schedule
 
 def solve_naive(facility, curve):
@@ -98,7 +98,85 @@ def solve_low_memory(facility, curve):
 
 def solve_fast(facility, curve):
     """2b: O(T*C) time and O(C) value storage on a salt cavern. 3a: correct with ratchets too."""
-    raise NotImplementedError
+    T = len(curve)
+    C = facility.capacity
+    neg_inf = float("-inf")
+    injection_rate = facility.max_injection(0)
+    withdrawal_rate = facility.max_withdrawal(0)
+    next_values = [neg_inf] * (C + 1)
+    next_values[facility.v_end] = 0.0
+    decisions = [[None] * (C + 1) for _ in range(T)]
+
+    for t in range(T - 1, -1, -1):
+        price = curve.price(t)
+        buy_price = price + facility.injection_cost
+        sell_price = price - facility.withdrawal_cost
+        current_values = [neg_inf] * (C + 1)
+
+        injection_candidates = deque()
+
+        for v in range(C, -1, -1):
+            while injection_candidates and injection_candidates[0] > v + injection_rate:
+                injection_candidates.popleft()
+
+            score = next_values[v] - buy_price * v
+
+            while injection_candidates:
+                last_v = injection_candidates[-1]
+                last_score = next_values[last_v] - buy_price * last_v
+                if last_score > score:
+                    break
+                injection_candidates.pop()
+
+            injection_candidates.append(v)
+            next_v = injection_candidates[0]
+
+            if next_values[next_v] != neg_inf:
+                current_values[v] = buy_price * v + next_values[next_v] - buy_price * next_v
+                decisions[t][v] = next_v - v
+
+        withdrawal_candidates = deque()
+
+        for v in range(C + 1):
+            while withdrawal_candidates and withdrawal_candidates[0] < v - withdrawal_rate:
+                withdrawal_candidates.popleft()
+
+            score = next_values[v] - sell_price * v
+
+            while withdrawal_candidates:
+                last_v = withdrawal_candidates[-1]
+                last_score = next_values[last_v] - sell_price * last_v
+                if last_score > score:
+                    break
+                withdrawal_candidates.pop()
+
+            withdrawal_candidates.append(v)
+            next_v = withdrawal_candidates[0]
+
+            if next_values[next_v] == neg_inf:
+                continue
+
+            candidate = sell_price * v + next_values[next_v] - sell_price * next_v
+
+            if candidate > current_values[v]:
+                current_values[v] = candidate
+                decisions[t][v] = next_v - v
+
+        next_values = current_values
+
+    if next_values[facility.v0] == neg_inf:
+        raise ValueError("Ending inventory is unreachable")
+
+    moves = []
+    v = facility.v0
+
+    for t in range(T):
+        m = decisions[t][v]
+        moves.append(m)
+        v = facility.next_inventory(v, m)
+
+    schedule = Schedule(moves)
+    return schedule.value(facility, curve), schedule
 
 def solve_lp(facility, curve):
     """(value, schedule), like the DP solvers, with the net daily moves as the schedule.
