@@ -192,4 +192,22 @@ class LNGTank(Facility):
         v0=0.0,
         v_end=0.0,
     ):
-        raise NotImplementedError
+        super().__init__(capacity, injection_cost, withdrawal_cost, v0, v_end)
+        self.injection_rate = injection_rate
+        self.withdrawal_rate = withdrawal_rate
+        self.boil_off = boil_off
+
+    def max_injection(self, v):
+        return self.injection_rate
+
+    def max_withdrawal(self, v):
+        return self.withdrawal_rate
+
+    def next_inventory(self, v, m):
+        return (1 - self.boil_off) * v + m
+
+    def move_range(self, v):
+        inventory_after_boil_off = (1 - self.boil_off) * v
+        lo = max(-self.max_withdrawal(v), -inventory_after_boil_off)
+        hi = min(self.max_injection(v), self.capacity - inventory_after_boil_off)
+        return lo, hi
