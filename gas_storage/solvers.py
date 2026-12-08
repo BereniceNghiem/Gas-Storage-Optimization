@@ -102,8 +102,15 @@ def solve_fast(facility, curve):
     T = len(curve)
     C = facility.capacity
     neg_inf = float("-inf")
-    injection_rate = facility.max_injection(0)
-    withdrawal_rate = facility.max_withdrawal(0)
+
+    if hasattr(facility, "ratchets"):
+        brackets = [
+            (r.lower, r.upper, r.injection_rate, r.withdrawal_rate)
+            for r in facility.ratchets
+        ]
+    else:
+        brackets = [(0, C, facility.max_injection(0), facility.max_withdrawal(0))]
+
     next_values = [neg_inf] * (C + 1)
     next_values[facility.v_end] = 0.0
     decisions = [[None] * (C + 1) for _ in range(T)]
@@ -114,54 +121,73 @@ def solve_fast(facility, curve):
         sell_price = price - facility.withdrawal_cost
         current_values = [neg_inf] * (C + 1)
 
-        injection_candidates = deque()
+        for lower, upper, injection_rate, _ in brackets:
+            candidates = deque()
+            highest_next = min(C, upper + injection_rate)
 
-        for v in range(C, -1, -1):
-            while injection_candidates and injection_candidates[0] > v + injection_rate:
-                injection_candidates.popleft()
+            for next_v in range(highest_next, upper, -1):
+                score = next_values[next_v] - buy_price * next_v
+                while candidates:
+                    last_v = candidates[-1]
+                    last_score = next_values[last_v] - buy_price * last_v
+                    if last_score > score:
+                        break
+                    candidates.pop()
+                candidates.append(next_v)
 
-            score = next_values[v] - buy_price * v
+            for v in range(upper, lower - 1, -1):
+                while candidates and candidates[0] > v + injection_rate:
+                    candidates.popleft()
 
-            while injection_candidates:
-                last_v = injection_candidates[-1]
-                last_score = next_values[last_v] - buy_price * last_v
-                if last_score > score:
-                    break
-                injection_candidates.pop()
+                score = next_values[v] - buy_price * v
+                while candidates:
+                    last_v = candidates[-1]
+                    last_score = next_values[last_v] - buy_price * last_v
+                    if last_score > score:
+                        break
+                    candidates.pop()
+                candidates.append(v)
 
-            injection_candidates.append(v)
-            next_v = injection_candidates[0]
+                next_v = candidates[0]
+                if next_values[next_v] != neg_inf:
+                    current_values[v] = buy_price * v + next_values[next_v] - buy_price * next_v
+                    decisions[t][v] = next_v - v
 
-            if next_values[next_v] != neg_inf:
-                current_values[v] = buy_price * v + next_values[next_v] - buy_price * next_v
-                decisions[t][v] = next_v - v
+        for lower, upper, _, withdrawal_rate in brackets:
+            candidates = deque()
+            lowest_next = max(0, lower - withdrawal_rate)
 
-        withdrawal_candidates = deque()
+            for next_v in range(lowest_next, lower):
+                score = next_values[next_v] - sell_price * next_v
+                while candidates:
+                    last_v = candidates[-1]
+                    last_score = next_values[last_v] - sell_price * last_v
+                    if last_score > score:
+                        break
+                    candidates.pop()
+                candidates.append(next_v)
 
-        for v in range(C + 1):
-            while withdrawal_candidates and withdrawal_candidates[0] < v - withdrawal_rate:
-                withdrawal_candidates.popleft()
+            for v in range(lower, upper + 1):
+                while candidates and candidates[0] < v - withdrawal_rate:
+                    candidates.popleft()
 
-            score = next_values[v] - sell_price * v
+                score = next_values[v] - sell_price * v
+                while candidates:
+                    last_v = candidates[-1]
+                    last_score = next_values[last_v] - sell_price * last_v
+                    if last_score > score:
+                        break
+                    candidates.pop()
+                candidates.append(v)
 
-            while withdrawal_candidates:
-                last_v = withdrawal_candidates[-1]
-                last_score = next_values[last_v] - sell_price * last_v
-                if last_score > score:
-                    break
-                withdrawal_candidates.pop()
+                next_v = candidates[0]
+                if next_values[next_v] == neg_inf:
+                    continue
 
-            withdrawal_candidates.append(v)
-            next_v = withdrawal_candidates[0]
-
-            if next_values[next_v] == neg_inf:
-                continue
-
-            candidate = sell_price * v + next_values[next_v] - sell_price * next_v
-
-            if candidate > current_values[v]:
-                current_values[v] = candidate
-                decisions[t][v] = next_v - v
+                candidate = sell_price * v + next_values[next_v] - sell_price * next_v
+                if candidate > current_values[v]:
+                    current_values[v] = candidate
+                    decisions[t][v] = next_v - v
 
         next_values = current_values
 
@@ -224,3 +250,4 @@ def solve_lp(facility, curve):
 def solve_vectorized(facility, curve):
     """Extra credit: O(T*C*log R) time with NumPy and O(C) value storage, on salt caverns and depleted fields."""
     raise NotImplementedError
+    
