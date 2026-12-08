@@ -211,6 +211,7 @@ def solve_lp(facility, curve):
     T = len(curve)
     C = facility.capacity
     depleted = hasattr(facility, "ratchets")
+    lng = hasattr(facility, "boil_off")
     prob = pulp.LpProblem("gas_storage", pulp.LpMaximize)
 
     if depleted:
@@ -236,7 +237,10 @@ def solve_lp(facility, curve):
     prob += inventory[T] == facility.v_end
 
     for t in range(T):
-        prob += inventory[t + 1] == inventory[t] + injection[t] - withdrawal[t]
+        if lng:
+            prob += inventory[t + 1] == (1 - facility.boil_off) * inventory[t] + injection[t] - withdrawal[t]
+        else:
+            prob += inventory[t + 1] == inventory[t] + injection[t] - withdrawal[t]
 
     if depleted:
         active = [[prob.add_variable(f"z_{t}_{b}", 0, 1, cat=pulp.LpBinary) for b in range(len(facility.ratchets))] for t in range(T)]
@@ -255,9 +259,25 @@ def solve_lp(facility, curve):
         raise ValueError("Ending inventory is unreachable")
 
     moves = []
-    for t in range(T):
-        move = round(injection[t].value() - withdrawal[t].value())
-        moves.append(move)
+
+    if lng:
+        current_inventory = facility.v0
+
+        for t in range(T):
+            target_inventory = inventory[t + 1].value()
+
+            if t == T - 1:
+                target_inventory = facility.v_end
+
+            move = target_inventory - (1 - facility.boil_off) * current_inventory
+            lo, hi = facility.move_range(current_inventory)
+            move = max(lo, min(hi, move))
+            moves.append(move)
+            current_inventory = facility.next_inventory(current_inventory, move)
+    else:
+        for t in range(T):
+            move = round(injection[t].value() - withdrawal[t].value())
+            moves.append(move)
 
     schedule = Schedule(moves)
     return schedule.value(facility, curve), schedule
