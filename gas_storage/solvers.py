@@ -104,10 +104,7 @@ def solve_fast(facility, curve):
     neg_inf = float("-inf")
 
     if hasattr(facility, "ratchets"):
-        brackets = [
-            (r.lower, r.upper, r.injection_rate, r.withdrawal_rate)
-            for r in facility.ratchets
-        ]
+        brackets = [(r.lower, r.upper, r.injection_rate, r.withdrawal_rate) for r in facility.ratchets]
     else:
         brackets = [(0, C, facility.max_injection(0), facility.max_withdrawal(0))]
 
@@ -213,13 +210,20 @@ def solve_lp(facility, curve):
     """
     T = len(curve)
     C = facility.capacity
-    injection_rate = facility.max_injection(0)
-    withdrawal_rate = facility.max_withdrawal(0)
+    depleted = hasattr(facility, "ratchets")
     prob = pulp.LpProblem("gas_storage", pulp.LpMaximize)
 
-    inventory = [prob.add_variable(f"v_{t}", 0, C) for t in range(T + 1)]
-    injection = [prob.add_variable(f"in_{t}", 0, injection_rate) for t in range(T)]
-    withdrawal = [prob.add_variable(f"out_{t}", 0, withdrawal_rate) for t in range(T)]
+    if depleted:
+        inventory = [prob.add_variable(f"v_{t}", 0, C, cat=pulp.LpInteger) for t in range(T + 1)]
+        max_injection = max(r.injection_rate for r in facility.ratchets)
+        max_withdrawal = max(r.withdrawal_rate for r in facility.ratchets)
+    else:
+        inventory = [prob.add_variable(f"v_{t}", 0, C) for t in range(T + 1)]
+        max_injection = facility.max_injection(0)
+        max_withdrawal = facility.max_withdrawal(0)
+
+    injection = [prob.add_variable(f"in_{t}", 0, max_injection) for t in range(T)]
+    withdrawal = [prob.add_variable(f"out_{t}", 0, max_withdrawal) for t in range(T)]
 
     profit = []
     for t in range(T):
@@ -234,7 +238,18 @@ def solve_lp(facility, curve):
     for t in range(T):
         prob += inventory[t + 1] == inventory[t] + injection[t] - withdrawal[t]
 
-    result = prob.solve(pulp.HiGHS(msg=False))
+    if depleted:
+        active = [[prob.add_variable(f"z_{t}_{b}", 0, 1, cat=pulp.LpBinary) for b in range(len(facility.ratchets))] for t in range(T)]
+
+        for t in range(T):
+            prob += pulp.lpSum(active[t]) == 1
+            prob += inventory[t] >= pulp.lpSum(r.lower * active[t][b] for b, r in enumerate(facility.ratchets))
+            prob += inventory[t] <= pulp.lpSum(r.upper * active[t][b] for b, r in enumerate(facility.ratchets))
+            prob += injection[t] <= pulp.lpSum(r.injection_rate * active[t][b] for b, r in enumerate(facility.ratchets))
+            prob += withdrawal[t] <= pulp.lpSum(r.withdrawal_rate * active[t][b] for b, r in enumerate(facility.ratchets))
+
+    solver = pulp.HiGHS(msg=False, gapRel=0) if depleted else pulp.HiGHS(msg=False)
+    result = prob.solve(solver)
 
     if result.status != pulp.LpSolveStatus.Optimal:
         raise ValueError("Ending inventory is unreachable")
